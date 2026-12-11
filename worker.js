@@ -1,8 +1,10 @@
 import {issueSession,verifySession} from './session.js';
+import {verifyTurnstile} from './turnstile.js';
 // Controlled testing only; requires a private test access secret.
 export default {async fetch(request,env){
 const url=new URL(request.url);
 if(url.pathname==='/health')return Response.json({status:'ok',matchingEnabled:false,controlledTesting:env.TEST_MODE==='true'});
+if(url.pathname==='/guest-check'){if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return new Response('Forbidden',{status:403});if(!env.TURNSTILE_SECRET)return Response.json({verified:false},{status:503});const token=request.headers.get('X-Turnstile-Token');const verified=await verifyTurnstile({token,secret:env.TURNSTILE_SECRET,hostname:url.hostname,ip:request.headers.get('CF-Connecting-IP')});return Response.json({verified,publicMatching:false},{status:verified?200:403,headers:{'Cache-Control':'no-store'}});}
 if(!['/session','/socket'].includes(url.pathname))return new Response('Not found',{status:404});
 if(env.TEST_MODE!=='true'||!env.SESSION_SECRET||!env.TEST_ACCESS_SECRET)return new Response('Testing disabled',{status:503});
 if(request.headers.get('Origin')!==url.origin)return new Response('Forbidden',{status:403});
