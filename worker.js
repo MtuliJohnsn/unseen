@@ -96,7 +96,7 @@ export class MatchRoom {
     this.moods=new Map();
     this.photoConsent=new Set();
     this.photoCounts=new Map();this.textCounts=new Map();
-    this.typingAt=new WeakMap();
+    this.typingAt=new WeakMap();this.cleanup=new WeakMap();
   }
 
   async fetch(request){
@@ -131,7 +131,7 @@ export class MatchRoom {
 
     const sessionId=request.headers.get('X-Unseen-Session');
     if(!sessionId)return new Response('Unauthorized',{status:401});
-    if(this.activeIds.has(sessionId))return new Response('Session already connected',{status:409});
+    if(this.activeIds.has(sessionId)){const previous=Array.from(this.ids.entries()).find(([,id])=>id===sessionId)?.[0];if(previous&&previous.readyState===1)return new Response('Session already connected',{status:409});if(previous){this.cleanup?.get(previous)?.();}else this.activeIds.delete(sessionId);if(this.activeIds.has(sessionId))return new Response('Session closing; retry',{status:409});}
     if(this.activeIds.size>=100)return new Response('Room busy',{status:503});
 
     this.activeIds.add(sessionId);
@@ -150,7 +150,7 @@ export class MatchRoom {
 
     const leave=()=>{
       if(closed)return;
-      closed=true;
+      closed=true;this.cleanup.delete(server);
       this.activeIds.delete(id);
       this.names.delete(server);
       this.ids.delete(server);
@@ -172,7 +172,7 @@ export class MatchRoom {
       }
     };
 
-    server.addEventListener('close',leave);
+    this.cleanup.set(server,leave);server.addEventListener('close',leave);
     server.addEventListener('error',leave);
 
     server.addEventListener('message',async event=>{
