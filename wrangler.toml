@@ -12,3 +12,6 @@ new_sqlite_classes = ["MatchRoom"]
 
 [assets]
 directory = "./public"
+
+[vars]
+TEST_MODE = "true"
