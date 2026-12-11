@@ -13,6 +13,6 @@ new_sqlite_classes = ["MatchRoom"]
 [assets]
 directory = "./public"
 
-[vars]
-GUEST_BETA = "true"
-TEST_MODE = "true"
+# Real-time chat only. Photos enabled (2 per sender after recipient accepts).
+# Required secret: SESSION_SECRET (min 32 chars).
+# Optional: TURNSTILE_SECRET, ADMIN_SECRET
