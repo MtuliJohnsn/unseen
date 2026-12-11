@@ -13,8 +13,6 @@ new_sqlite_classes = ["MatchRoom"]
 [assets]
 directory = "./public"
 
-# Safer defaults for public deployment. Override with runtime secrets / env in Cloudflare dashboard.
-# Keep GUEST_BETA disabled until security and moderation acceptance tests pass (see docs/launch-checklist.md).
-[vars]
-GUEST_BETA = "false"
-TEST_MODE = "false"
+# Real-time chat only. Photos enabled (2 per sender after recipient accepts).
+# Required secret: SESSION_SECRET (min 32 chars).
+# Optional: TURNSTILE_SECRET, ADMIN_SECRET

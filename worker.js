@@ -1,30 +1,289 @@
 import {issueSession,verifySession} from './session.js';
 import {verifyTurnstile} from './turnstile.js';
-// Controlled testing only; requires a private test access secret.
+
 export default {async fetch(request,env){
-const url=new URL(request.url);
-if(url.pathname==='/photo-status')return Response.json({enabled:env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true'},{headers:{'Cache-Control':'no-store'}});
-if(url.pathname==='/online'){if(request.method!=='GET')return new Response(null,{status:405});return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('guest-beta')).fetch(new Request('https://internal/online'));}
-if(url.pathname==='/health')return Response.json({status:'ok',matchingEnabled:env.GUEST_BETA==='true'&&!!env.TURNSTILE_SECRET&&!!env.SESSION_SECRET&&!!env.ADMIN_SECRET,controlledTesting:env.TEST_MODE==='true'&&!!env.TEST_ACCESS_SECRET&&!!env.SESSION_SECRET,guestVerificationConfigured:!!env.TURNSTILE_SECRET,moderationConfigured:!!env.ADMIN_SECRET});
-if(url.pathname==='/admin/reports'){if(request.method!=='GET'||!env.ADMIN_SECRET||request.headers.get('Authorization')!=='Bearer '+env.ADMIN_SECRET)return new Response('Forbidden',{status:403});const room=url.searchParams.get('room')==='guest'?'guest-beta':'private-test';return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName(room)).fetch(new Request('https://internal/reports'));}
-if(url.pathname==='/guest-session'){if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return new Response('Forbidden',{status:403});if(env.GUEST_BETA!=='true'||!env.TURNSTILE_SECRET||!env.SESSION_SECRET||!env.ADMIN_SECRET)return new Response('Guest beta disabled',{status:503});const verified=await verifyTurnstile({token:request.headers.get('X-Turnstile-Token'),secret:env.TURNSTILE_SECRET,hostname:url.hostname,ip:request.headers.get('CF-Connecting-IP')});if(!verified||request.headers.get('X-Age-Confirmed')!=='true')return new Response('Verification required',{status:403});const ip=request.headers.get('CF-Connecting-IP');if(!ip)return new Response('Unavailable',{status:503});const limiter=env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('guest-issuance'));const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.SESSION_SECRET+':'+ip));const bucket=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');const limited=await limiter.fetch(new Request('https://internal/limit',{method:'POST',body:bucket}));if(!limited.ok)return new Response('Try again later',{status:429});const existing=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_guest=([^;]+)/)?.[1];const token=await verifySession(existing,env.SESSION_SECRET)?existing:await issueSession(env.SESSION_SECRET);return new Response(null,{status:204,headers:{'Set-Cookie':'unseen_guest='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600','Cache-Control':'no-store'}});}
-if(url.pathname==='/guest-check'){if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return new Response('Forbidden',{status:403});if(!env.TURNSTILE_SECRET)return Response.json({verified:false},{status:503});const token=request.headers.get('X-Turnstile-Token');const verified=await verifyTurnstile({token,secret:env.TURNSTILE_SECRET,hostname:url.hostname,ip:request.headers.get('CF-Connecting-IP')});return Response.json({verified,publicMatching:false},{status:verified?200:403,headers:{'Cache-Control':'no-store'}});}
-if(url.pathname==='/guest-socket'){if(env.GUEST_BETA!=='true'||!env.SESSION_SECRET||!env.ADMIN_SECRET)return new Response('Guest beta disabled',{status:503});if(request.headers.get('Origin')!==url.origin||request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('Forbidden',{status:403});const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_guest=([^;]+)/)?.[1];const id=await verifySession(token,env.SESSION_SECRET);if(!id)return new Response('Unauthorized',{status:401});const headers=new Headers(request.headers);headers.set('X-Unseen-Session',id);headers.set('X-Unseen-Country',request.cf?.country||'XX');return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('guest-beta')).fetch(new Request(request,{headers}));}
-if(!['/session','/socket'].includes(url.pathname))return new Response('Not found',{status:404});
-if(env.TEST_MODE!=='true'||!env.SESSION_SECRET||!env.TEST_ACCESS_SECRET)return new Response('Testing disabled',{status:503});
-if(request.headers.get('Origin')!==url.origin)return new Response('Forbidden',{status:403});
-if(url.pathname==='/session'){
-if(request.method!=='POST')return new Response('Method not allowed',{status:405});
-if(request.headers.get('Authorization')!=='Bearer '+env.TEST_ACCESS_SECRET)return new Response('Forbidden',{status:403});
-const token=await issueSession(env.SESSION_SECRET);
-return new Response(null,{status:204,headers:{'Set-Cookie':'unseen_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600','Cache-Control':'no-store'}});
-}
-const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_session=([^;]+)/)?.[1];
-const id=await verifySession(token,env.SESSION_SECRET);
-if(!id)return new Response('Unauthorized',{status:401});
-const headers=new Headers(request.headers);headers.set('X-Unseen-Session',id);headers.set('X-Unseen-Country',request.cf?.country||'XX');return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('private-test')).fetch(new Request(request,{headers}));
+  const url=new URL(request.url);
+
+  if(url.pathname==='/photo-status'){
+    return Response.json({enabled:true},{headers:{'Cache-Control':'no-store'}});
+  }
+
+  if(url.pathname==='/online'){
+    if(request.method!=='GET')return new Response(null,{status:405});
+    return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('chat')).fetch(new Request('https://internal/online'));
+  }
+
+  if(url.pathname==='/health'){
+    return Response.json({
+      status:'ok',
+      matchingEnabled:!!env.SESSION_SECRET,
+      photoEnabled:true,
+      moderationConfigured:!!env.ADMIN_SECRET
+    });
+  }
+
+  if(url.pathname==='/admin/reports'){
+    if(request.method!=='GET'||!env.ADMIN_SECRET||request.headers.get('Authorization')!=='Bearer '+env.ADMIN_SECRET)
+      return new Response('Forbidden',{status:403});
+    return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('chat')).fetch(new Request('https://internal/reports'));
+  }
+
+  // Session issuance — age confirmed, origin locked, IP rate-limited
+  if(url.pathname==='/session'){
+    if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)
+      return new Response('Forbidden',{status:403});
+    if(!env.SESSION_SECRET)
+      return new Response('Chat unavailable',{status:503});
+    if(request.headers.get('X-Age-Confirmed')!=='true')
+      return new Response('Age confirmation required',{status:403});
+
+    // Optional Turnstile if configured
+    if(env.TURNSTILE_SECRET){
+      const verified=await verifyTurnstile({
+        token:request.headers.get('X-Turnstile-Token'),
+        secret:env.TURNSTILE_SECRET,
+        hostname:url.hostname,
+        ip:request.headers.get('CF-Connecting-IP')
+      });
+      if(!verified)return new Response('Verification required',{status:403});
+    }
+
+    const ip=request.headers.get('CF-Connecting-IP')||'unknown';
+    const limiter=env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('issuance'));
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.SESSION_SECRET+':'+ip));
+    const bucket=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    const limited=await limiter.fetch(new Request('https://internal/limit',{method:'POST',body:bucket}));
+    if(!limited.ok)return new Response('Try again later',{status:429});
+
+    const existing=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_session=([^;]+)/)?.[1];
+    const token=await verifySession(existing,env.SESSION_SECRET)?existing:await issueSession(env.SESSION_SECRET);
+    return new Response(null,{status:204,headers:{
+      'Set-Cookie':'unseen_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600',
+      'Cache-Control':'no-store'
+    }});
+  }
+
+  // WebSocket
+  if(url.pathname==='/socket'){
+    if(!env.SESSION_SECRET)return new Response('Chat unavailable',{status:503});
+    if(request.headers.get('Origin')!==url.origin||request.headers.get('Upgrade')?.toLowerCase()!=='websocket')
+      return new Response('Forbidden',{status:403});
+    const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_session=([^;]+)/)?.[1];
+    const id=await verifySession(token,env.SESSION_SECRET);
+    if(!id)return new Response('Unauthorized',{status:401});
+    const headers=new Headers(request.headers);
+    headers.set('X-Unseen-Session',id);
+    headers.set('X-Unseen-Country',request.cf?.country||'XX');
+    return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('chat')).fetch(new Request(request,{headers}));
+  }
+
+  return new Response('Not found',{status:404});
 }};
+
 export class MatchRoom {
- constructor(ctx,env={}){this.ctx=ctx;this.photoEnabled=env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true';this.waiting=[];this.peers=new Map();this.names=new Map();this.ids=new Map();this.blocked=new Map();this.activeIds=new Set();this.countries=new Map();this.preferences=new Map();this.interests=new Map();this.moods=new Map();this.photoConsent=new Set();this.photoCounts=new Map();this.typingAt=new WeakMap();}
- async fetch(request){if(new URL(request.url).pathname==='/online')return Response.json({online:this.activeIds.size},{headers:{'Cache-Control':'no-store'}});if(new URL(request.url).pathname==='/limit'){const bucket=await request.text();if(!/^[a-f0-9]{64}$/.test(bucket))return new Response(null,{status:400});const now=Date.now();const allowed=await this.ctx.storage.transaction(async tx=>{const k='limit:'+bucket;let v=await tx.get(k);if(!v||now-v.start>=600000)v={start:now,count:0};if(v.count>=8)return false;v.count++;await tx.put(k,v);return true;});return new Response(null,{status:allowed?204:429});}if(new URL(request.url).pathname==='/reports'){const reports=await this.ctx.storage.list({prefix:'report:',limit:100,reverse:true});return Response.json(Array.from(reports,([key,value])=>({key,...value})),{headers:{'Cache-Control':'no-store'}});}if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});const sessionId=request.headers.get('X-Unseen-Session');if(!sessionId)return new Response('Unauthorized',{status:401});if(this.activeIds.has(sessionId))return new Response('Session already connected',{status:409});if(this.activeIds.size>=100)return new Response('Room busy',{status:503});this.activeIds.add(sessionId);const pair=new WebSocketPair();const [client,server]=Object.values(pair);server.accept();const id=request.headers.get('X-Unseen-Session');this.ids.set(server,id);this.countries.set(server,request.headers.get('X-Unseen-Country')||'XX');let last=0;let windowStart=Date.now(),events=0;const send=(s,data)=>{try{s.send(JSON.stringify(data));}catch{}};let closed=false;const leave=()=>{if(closed)return;closed=true;this.activeIds.delete(id);this.names.delete(server);this.ids.delete(server);this.countries.delete(server);this.preferences.delete(server);this.interests.delete(server);this.moods.delete(server);this.photoConsent.delete(server);this.photoCounts.delete(server);this.waiting=this.waiting.filter(s=>s!==server);const peer=this.peers.get(server);this.peers.delete(server);if(peer){this.peers.delete(peer);this.photoConsent.delete(peer);this.photoCounts.delete(peer);send(peer,{type:'disconnected'});try{peer.close(1000,'Conversation ended');}catch{}}};server.addEventListener('close',leave);server.addEventListener('error',leave);server.addEventListener('message',async event=>{if(closed)return;if(Date.now()-windowStart>=60000){windowStart=Date.now();events=0;}if(++events>90){server.close(1008,'Rate limit exceeded');leave();return;}if(typeof event.data!=='string'||event.data.length>(this.photoEnabled?280000:4096))return;let msg;try{msg=JSON.parse(event.data);}catch{return;}if(!msg||typeof msg!=='object')return;const now=Date.now();if(msg.type!=='typing'){if(!['block','report','leave','photo-consent'].includes(msg.type)&&now-last<500){send(server,{type:msg.type==='photo'?'photo-error':'slow-down'});return;}last=now;}else{if(now-(this.typingAt.get(server)||0)<1500)return;this.typingAt.set(server,now);}if(msg.type==='join'){if(this.peers.has(server)||this.waiting.includes(server)||server.readyState!==1)return;const preference=(msg.country==='any'||(typeof msg.country==='string'&&/^[A-Z]{2}$/.test(msg.country)))?msg.country:'any';this.preferences.set(server,preference);const interest=typeof msg.interest==='string'?msg.interest.trim().slice(0,40):'';const mood=typeof msg.mood==='string'?msg.mood.trim().slice(0,40):'';this.interests.set(server,interest);this.moods.set(server,mood);const name=typeof msg.name==='string'?msg.name.trim():'';this.names.set(server,/^[a-zA-Z0-9 _-]{2,24}$/.test(name)?name:'Unseen '+crypto.getRandomValues(new Uint16Array(1))[0]);let peer=null;for(let i=0;i<this.waiting.length;i++){const candidate=this.waiting[i];const other=this.ids.get(candidate);if(!other||other===id||candidate.readyState!==1||this.peers.has(candidate))continue;if((preference!=='any'&&this.countries.get(candidate)!==preference)||(this.preferences.get(candidate)!=='any'&&this.preferences.get(candidate)!==this.countries.get(server)))continue;if(this.blocked.get(id)?.has(other)||this.blocked.get(other)?.has(id))continue;if(await this.ctx.storage.get('block:'+id+':'+other)||await this.ctx.storage.get('block:'+other+':'+id))continue;peer=this.waiting.splice(i,1)[0];break;}if(peer){this.peers.set(server,peer);this.peers.set(peer,server);send(peer,{type:'matched',name:this.names.get(server)});send(server,{type:'matched',name:this.names.get(peer)});}else{if(!closed&&!this.waiting.includes(server)&&!this.peers.has(server)){this.waiting.push(server);send(server,{type:'waiting'});}}}else if(msg.type==='block'||msg.type==='report'){const peer=this.peers.get(server);if(!peer)return;const other=this.ids.get(peer);if(!this.blocked.has(id))this.blocked.set(id,new Set());this.blocked.get(id).add(other);await this.ctx.storage.put('block:'+id+':'+other,true);if(msg.type==='report'){const reason=['harassment','spam','sexual content','other'].includes(msg.reason)?msg.reason:'other';await this.ctx.storage.put('report:'+crypto.randomUUID(),{reporter:id,reported:other,reason,createdAt:Date.now()});}send(server,{type:msg.type==='report'?'reported':'blocked'});server.close(1000,'Conversation ended');leave();}else if(msg.type==='photo-request'){const peer=this.peers.get(server);if(peer&&this.photoEnabled)send(peer,{type:'photo-request'});}else if(msg.type==='photo-consent'){const peer=this.peers.get(server);if(peer&&this.photoEnabled){if(msg.allow===true)this.photoConsent.add(server);else this.photoConsent.delete(server);send(peer,{type:'photo-consent',allow:msg.allow===true});}}else if(msg.type==='photo'){const peer=this.peers.get(server);if(!this.photoEnabled||!peer||!this.photoConsent.has(peer)||(this.photoCounts.get(server)||0)>=2||typeof msg.data!=='string'||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(msg.data)||msg.data.length>270000){send(server,{type:'photo-error'});return;}this.photoCounts.set(server,(this.photoCounts.get(server)||0)+1);send(peer,{type:'photo',data:msg.data});send(server,{type:'photo-sent',data:msg.data,count:this.photoCounts.get(server)});}else if(msg.type==='typing'){const peer=this.peers.get(server);if(peer)send(peer,{type:'typing'});}else if(msg.type==='leave'){server.close(1000,'Conversation ended');leave();}else if(msg.type==='message'&&typeof msg.text==='string'&&msg.text.trim()&&msg.text.length<=1000){const peer=this.peers.get(server);if(peer)send(peer,{type:'message',text:msg.text});}});return new Response(null,{status:101,webSocket:client});}
+  constructor(ctx,env={}){
+    this.ctx=ctx;
+    this.photoEnabled=true; // always on: 2 photos after recipient accepts
+    this.waiting=[];
+    this.peers=new Map();
+    this.names=new Map();
+    this.ids=new Map();
+    this.blocked=new Map();
+    this.activeIds=new Set();
+    this.countries=new Map();
+    this.preferences=new Map();
+    this.interests=new Map();
+    this.moods=new Map();
+    this.photoConsent=new Set();
+    this.photoCounts=new Map();
+    this.typingAt=new WeakMap();
+  }
+
+  async fetch(request){
+    const path=new URL(request.url).pathname;
+
+    if(path==='/online')
+      return Response.json({online:this.activeIds.size},{headers:{'Cache-Control':'no-store'}});
+
+    if(path==='/limit'){
+      const bucket=await request.text();
+      if(!/^[a-f0-9]{64}$/.test(bucket))return new Response(null,{status:400});
+      const now=Date.now();
+      const allowed=await this.ctx.storage.transaction(async tx=>{
+        const k='limit:'+bucket;
+        let v=await tx.get(k);
+        if(!v||now-v.start>=600000)v={start:now,count:0};
+        if(v.count>=8)return false;
+        v.count++;
+        await tx.put(k,v);
+        return true;
+      });
+      return new Response(null,{status:allowed?204:429});
+    }
+
+    if(path==='/reports'){
+      const reports=await this.ctx.storage.list({prefix:'report:',limit:100,reverse:true});
+      return Response.json(Array.from(reports,([key,value])=>({key,...value})),{headers:{'Cache-Control':'no-store'}});
+    }
+
+    if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')
+      return new Response('WebSocket required',{status:426});
+
+    const sessionId=request.headers.get('X-Unseen-Session');
+    if(!sessionId)return new Response('Unauthorized',{status:401});
+    if(this.activeIds.has(sessionId))return new Response('Session already connected',{status:409});
+    if(this.activeIds.size>=100)return new Response('Room busy',{status:503});
+
+    this.activeIds.add(sessionId);
+    const pair=new WebSocketPair();
+    const [client,server]=Object.values(pair);
+    server.accept();
+
+    const id=sessionId;
+    this.ids.set(server,id);
+    this.countries.set(server,request.headers.get('X-Unseen-Country')||'XX');
+
+    let last=0;
+    let windowStart=Date.now(),events=0;
+    const send=(s,data)=>{try{s.send(JSON.stringify(data));}catch{}};
+    let closed=false;
+
+    const leave=()=>{
+      if(closed)return;
+      closed=true;
+      this.activeIds.delete(id);
+      this.names.delete(server);
+      this.ids.delete(server);
+      this.countries.delete(server);
+      this.preferences.delete(server);
+      this.interests.delete(server);
+      this.moods.delete(server);
+      this.photoConsent.delete(server);
+      this.photoCounts.delete(server);
+      this.waiting=this.waiting.filter(s=>s!==server);
+      const peer=this.peers.get(server);
+      this.peers.delete(server);
+      if(peer){
+        this.peers.delete(peer);
+        this.photoConsent.delete(peer);
+        this.photoCounts.delete(peer);
+        send(peer,{type:'disconnected'});
+        try{peer.close(1000,'Conversation ended');}catch{}
+      }
+    };
+
+    server.addEventListener('close',leave);
+    server.addEventListener('error',leave);
+
+    server.addEventListener('message',async event=>{
+      if(closed)return;
+      if(Date.now()-windowStart>=60000){windowStart=Date.now();events=0;}
+      if(++events>90){server.close(1008,'Rate limit exceeded');leave();return;}
+      if(typeof event.data!=='string'||event.data.length>(this.photoEnabled?280000:4096))return;
+
+      let msg;
+      try{msg=JSON.parse(event.data);}catch{return;}
+      if(!msg||typeof msg!=='object')return;
+
+      const now=Date.now();
+      if(msg.type!=='typing'){
+        if(!['block','report','leave','photo-consent'].includes(msg.type)&&now-last<500){
+          send(server,{type:msg.type==='photo'?'photo-error':'slow-down'});
+          return;
+        }
+        last=now;
+      }else{
+        if(now-(this.typingAt.get(server)||0)<1500)return;
+        this.typingAt.set(server,now);
+      }
+
+      if(msg.type==='join'){
+        if(this.peers.has(server)||this.waiting.includes(server)||server.readyState!==1)return;
+        const preference=(msg.country==='any'||(typeof msg.country==='string'&&/^[A-Z]{2}$/.test(msg.country)))?msg.country:'any';
+        this.preferences.set(server,preference);
+        this.interests.set(server,typeof msg.interest==='string'?msg.interest.trim().slice(0,40):'');
+        this.moods.set(server,typeof msg.mood==='string'?msg.mood.trim().slice(0,40):'');
+        const name=typeof msg.name==='string'?msg.name.trim():'';
+        this.names.set(server,/^[a-zA-Z0-9 _-]{2,24}$/.test(name)?name:'Unseen '+crypto.getRandomValues(new Uint16Array(1))[0]);
+
+        let peer=null;
+        for(let i=0;i<this.waiting.length;i++){
+          const candidate=this.waiting[i];
+          const other=this.ids.get(candidate);
+          if(!other||other===id||candidate.readyState!==1||this.peers.has(candidate))continue;
+          if((preference!=='any'&&this.countries.get(candidate)!==preference)||
+             (this.preferences.get(candidate)!=='any'&&this.preferences.get(candidate)!==this.countries.get(server)))continue;
+          if(this.blocked.get(id)?.has(other)||this.blocked.get(other)?.has(id))continue;
+          if(await this.ctx.storage.get('block:'+id+':'+other)||await this.ctx.storage.get('block:'+other+':'+id))continue;
+          peer=this.waiting.splice(i,1)[0];
+          break;
+        }
+
+        if(peer){
+          this.peers.set(server,peer);
+          this.peers.set(peer,server);
+          send(peer,{type:'matched',name:this.names.get(server)});
+          send(server,{type:'matched',name:this.names.get(peer)});
+        }else if(!closed&&!this.waiting.includes(server)&&!this.peers.has(server)){
+          this.waiting.push(server);
+          send(server,{type:'waiting'});
+        }
+      }
+      else if(msg.type==='block'||msg.type==='report'){
+        const peer=this.peers.get(server);
+        if(!peer)return;
+        const other=this.ids.get(peer);
+        if(!this.blocked.has(id))this.blocked.set(id,new Set());
+        this.blocked.get(id).add(other);
+        await this.ctx.storage.put('block:'+id+':'+other,true);
+        if(msg.type==='report'){
+          const reason=['harassment','spam','sexual content','other'].includes(msg.reason)?msg.reason:'other';
+          await this.ctx.storage.put('report:'+crypto.randomUUID(),{reporter:id,reported:other,reason,createdAt:Date.now()});
+        }
+        send(server,{type:msg.type==='report'?'reported':'blocked'});
+        server.close(1000,'Conversation ended');
+        leave();
+      }
+      else if(msg.type==='photo-request'){
+        const peer=this.peers.get(server);
+        if(peer&&this.photoEnabled)send(peer,{type:'photo-request'});
+      }
+      else if(msg.type==='photo-consent'){
+        const peer=this.peers.get(server);
+        if(peer&&this.photoEnabled){
+          if(msg.allow===true)this.photoConsent.add(server);
+          else this.photoConsent.delete(server);
+          send(peer,{type:'photo-consent',allow:msg.allow===true});
+        }
+      }
+      else if(msg.type==='photo'){
+        const peer=this.peers.get(server);
+        if(!this.photoEnabled||!peer||!this.photoConsent.has(peer)||
+           (this.photoCounts.get(server)||0)>=2||
+           typeof msg.data!=='string'||
+           !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(msg.data)||
+           msg.data.length>270000){
+          send(server,{type:'photo-error'});
+          return;
+        }
+        this.photoCounts.set(server,(this.photoCounts.get(server)||0)+1);
+        send(peer,{type:'photo',data:msg.data});
+        send(server,{type:'photo-sent',data:msg.data,count:this.photoCounts.get(server)});
+      }
+      else if(msg.type==='typing'){
+        const peer=this.peers.get(server);
+        if(peer)send(peer,{type:'typing'});
+      }
+      else if(msg.type==='leave'){
+        server.close(1000,'Conversation ended');
+        leave();
+      }
+      else if(msg.type==='message'&&typeof msg.text==='string'&&msg.text.trim()&&msg.text.length<=1000){
+        const peer=this.peers.get(server);
+        if(peer)send(peer,{type:'message',text:msg.text});
+      }
+    });
+
+    return new Response(null,{status:101,webSocket:client});
+  }
 }

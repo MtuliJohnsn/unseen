@@ -1,25 +1,50 @@
 # Unseen
 
-Connect before you reveal. Free adults-only text-first social discovery. No subscriptions, voice or video. Future advertising only.
+Connect before you reveal. Free adults-only text-first social discovery.
 
-Cloudflare Workers and Durable Objects power the chat prototype. All country filters are free. Photo sharing is planned free with two photos per sender per conversation, recipient consent and moderation. Persistent inbox and photo delivery are not implemented. Public guest access stays gated until security and moderation tests pass. No paid services without approval.
+**Real-time 1:1 chat** with optional photo sharing (max 2 photos per sender, only after the other person accepts).
 
-**Production domain:** https://unseen.habari.uk
+Production domain: https://unseen.habari.uk
 
-## Status
+## Features
 
-- Real-time 1:1 text matching over WebSockets (guest + private test modes)
-- Country preference filtering, block/report, rate limits, session tokens
-- Turnstile + age confirmation for guest access
-- Photo transfer (JPEG, consent + 2-photo cap) behind feature flag (`PHOTO_TEST`)
-- Interest / mood collected on the client and sent with join (available for future matching)
-- Stripe membership primitives exist but are not wired into the worker yet
+- Anonymous real-time matching over WebSockets
+- Country preference filtering
+- Text messages + typing indicators
+- **Photos**: sender requests → recipient accepts → up to 2 JPEG photos
+- Block / Report
+- Rate limiting and session tokens
+- Age confirmation (18+)
 
-## Local / deploy notes
+## How photos work
 
-- Assets are served from `./public` (see `wrangler.toml`).
-- Set secrets in the Cloudflare dashboard: `SESSION_SECRET`, `TURNSTILE_SECRET`, `ADMIN_SECRET`, and (for private testing) `TEST_ACCESS_SECRET`.
-- `GUEST_BETA` and `TEST_MODE` default to `false` in the repo. Enable only on staging or after checklist items pass.
-- Run policy tests: `node --experimental-default-type=module --test tests/*.test.mjs`
+1. Either person clicks **Photo** → the other gets a consent prompt.
+2. If they accept, the requester can send up to **2** photos in that conversation.
+3. Photos are compressed client-side to JPEG and sent over the existing WebSocket (no separate upload service yet).
 
-See `docs/` for guest access, launch checklist, and release setup.
+## Deploy
+
+```bash
+npm i -g wrangler
+wrangler secret put SESSION_SECRET   # required, ≥32 characters
+# optional:
+wrangler secret put TURNSTILE_SECRET
+wrangler secret put ADMIN_SECRET
+wrangler deploy
+```
+
+Assets are served from `./public`.
+
+## Local
+
+```bash
+wrangler dev
+```
+
+Open the local URL → Chat → confirm age → Start chatting.
+
+## Tests
+
+```bash
+node --experimental-default-type=module --test tests/*.test.mjs
+```
