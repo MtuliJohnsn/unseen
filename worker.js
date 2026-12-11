@@ -5,7 +5,7 @@ export default {async fetch(request,env){
   const url=new URL(request.url);
 
   if(url.pathname==='/photo-status'){
-    return Response.json({enabled:true},{headers:{'Cache-Control':'no-store'}});
+    return Response.json({enabled:env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true'},{headers:{'Cache-Control':'no-store'}});
   }
 
   if(url.pathname==='/online'){
@@ -16,8 +16,8 @@ export default {async fetch(request,env){
   if(url.pathname==='/health'){
     return Response.json({
       status:'ok',
-      matchingEnabled:!!env.SESSION_SECRET,
-      photoEnabled:true,
+      matchingEnabled:!!env.SESSION_SECRET&&!!env.TURNSTILE_SECRET,
+      photoEnabled:env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true',
       moderationConfigured:!!env.ADMIN_SECRET
     });
   }
@@ -32,7 +32,7 @@ export default {async fetch(request,env){
   if(url.pathname==='/session'){
     if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)
       return new Response('Forbidden',{status:403});
-    if(!env.SESSION_SECRET)
+    if(!env.SESSION_SECRET||!env.TURNSTILE_SECRET)
       return new Response('Chat unavailable',{status:503});
     if(request.headers.get('X-Age-Confirmed')!=='true')
       return new Response('Age confirmation required',{status:403});
@@ -83,7 +83,7 @@ export default {async fetch(request,env){
 export class MatchRoom {
   constructor(ctx,env={}){
     this.ctx=ctx;
-    this.photoEnabled=true; // always on: 2 photos after recipient accepts
+    this.photoEnabled=env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true';
     this.waiting=[];
     this.peers=new Map();
     this.names=new Map();
@@ -145,7 +145,7 @@ export class MatchRoom {
 
     let last=0;
     let windowStart=Date.now(),events=0;
-    const send=(s,data)=>{try{s.send(JSON.stringify(data));}catch{}};
+    const send=(s,data)=>{try{if(s.readyState!==1)return false;s.send(JSON.stringify(data));return true;}catch{return false;}};
     let closed=false;
 
     const leave=()=>{
@@ -188,7 +188,7 @@ export class MatchRoom {
       const now=Date.now();
       if(msg.type!=='typing'){
         if(!['block','report','leave','photo-consent'].includes(msg.type)&&now-last<500){
-          send(server,{type:msg.type==='photo'?'photo-error':'slow-down'});
+          send(server,{type:msg.type==='photo'?'photo-error':msg.type==='message'?'message-error':'slow-down',text:msg.type==='message'?msg.text:undefined});
           return;
         }
         last=now;
@@ -215,7 +215,9 @@ export class MatchRoom {
              (this.preferences.get(candidate)!=='any'&&this.preferences.get(candidate)!==this.countries.get(server)))continue;
           if(this.blocked.get(id)?.has(other)||this.blocked.get(other)?.has(id))continue;
           if(await this.ctx.storage.get('block:'+id+':'+other)||await this.ctx.storage.get('block:'+other+':'+id))continue;
-          peer=this.waiting.splice(i,1)[0];
+          if(closed||this.peers.has(server))return;
+          const index=this.waiting.indexOf(candidate);if(index<0||candidate.readyState!==1||this.peers.has(candidate))continue;
+          peer=this.waiting.splice(index,1)[0];
           break;
         }
 
@@ -280,7 +282,7 @@ export class MatchRoom {
       }
       else if(msg.type==='message'&&typeof msg.text==='string'&&msg.text.trim()&&msg.text.length<=1000){
         const peer=this.peers.get(server);
-        if(peer)send(peer,{type:'message',text:msg.text});
+        if(peer&&send(peer,{type:'message',text:msg.text}))send(server,{type:'message-sent',text:msg.text});else send(server,{type:'message-error',text:msg.text});
       }
     });
 
