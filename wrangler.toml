@@ -13,6 +13,8 @@ new_sqlite_classes = ["MatchRoom"]
 [assets]
 directory = "./public"
 
+# Safer defaults for public deployment. Override with runtime secrets / env in Cloudflare dashboard.
+# Keep GUEST_BETA disabled until security and moderation acceptance tests pass (see docs/launch-checklist.md).
 [vars]
-GUEST_BETA = "true"
-TEST_MODE = "true"
+GUEST_BETA = "false"
+TEST_MODE = "false"
