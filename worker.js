@@ -94,7 +94,7 @@ export class MatchRoom {
     this.preferences=new Map();
     this.interests=new Map();
     this.moods=new Map();
-    this.photoConsent=new Set();
+    this.photoConsent=new Set();this.photoRequests=new Set();
     this.photoCounts=new Map();this.textCounts=new Map();
     this.typingAt=new WeakMap();this.cleanup=new WeakMap();
   }
@@ -158,14 +158,14 @@ export class MatchRoom {
       this.preferences.delete(server);
       this.interests.delete(server);
       this.moods.delete(server);
-      this.photoConsent.delete(server);
+      this.photoConsent.delete(server);this.photoRequests.delete(server);
       this.photoCounts.delete(server);this.textCounts.delete(server);
       this.waiting=this.waiting.filter(s=>s!==server);
       const peer=this.peers.get(server);
       this.peers.delete(server);
       if(peer){
         this.peers.delete(peer);
-        this.photoConsent.delete(peer);
+        this.photoConsent.delete(peer);this.photoRequests.delete(peer);
         this.photoCounts.delete(peer);this.textCounts.delete(peer);
         send(peer,{type:'disconnected'});
         try{peer.close(1000,'Conversation ended');}catch{}
@@ -248,12 +248,12 @@ export class MatchRoom {
       }
       else if(msg.type==='photo-request'){
         const peer=this.peers.get(server);
-        if(peer&&this.photoEnabled&&(this.textCounts.get(server)||0)>=2&&(this.textCounts.get(peer)||0)>=2)send(peer,{type:'photo-request'});
+        if(peer&&this.photoEnabled&&(this.textCounts.get(server)||0)>=2&&(this.textCounts.get(peer)||0)>=2){if(!this.photoRequests.has(peer)){this.photoRequests.add(peer);send(peer,{type:'photo-request'});}}
       }
       else if(msg.type==='photo-consent'){
         const peer=this.peers.get(server);
         if(peer&&this.photoEnabled&&(this.textCounts.get(server)||0)>=2&&(this.textCounts.get(peer)||0)>=2){
-          if(msg.allow===true)this.photoConsent.add(server);
+          if(!this.photoRequests.delete(server))return;if(msg.allow===true)this.photoConsent.add(server);
           else this.photoConsent.delete(server);
           send(peer,{type:'photo-consent',allow:msg.allow===true});
         }
@@ -268,8 +268,8 @@ export class MatchRoom {
           send(server,{type:'photo-error'});
           return;
         }
+        if(!send(peer,{type:'photo',data:msg.data})){send(server,{type:'photo-error'});return;}
         this.photoCounts.set(server,(this.photoCounts.get(server)||0)+1);
-        send(peer,{type:'photo',data:msg.data});
         send(server,{type:'photo-sent',data:msg.data,count:this.photoCounts.get(server)});
       }
       else if(msg.type==='typing'){
