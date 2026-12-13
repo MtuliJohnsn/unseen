@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 const origin = 'https://chat.test'
 const mf = new Miniflare({
-  modules: true, scriptPath: 'worker.js', compatibilityDate: '2026-01-01',
+  modules: ['worker.js','session.js','turnstile.js'].map(path=>({type:'ESModule',path})), compatibilityDate: '2026-01-01',
   cf: false, durableObjects: { MATCH_ROOM: {className:'MatchRoom', useSQLite:true} },
   bindings: { SESSION_SECRET:randomUUID(), TURNSTILE_SECRET:'fixture', PHOTO_TEST:'true' },
   outboundService: async req => {
