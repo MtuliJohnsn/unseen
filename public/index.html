@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Unseen">
 <meta property="og:title" content="Unseen — A little less alone">
-<meta property="og:description" content="Meet someone new in a free, anonymous one-on-one chat. No account needed. Adults 18+ only.">
+<meta property="og:description" content="Meet someone new in a free, anonymous private or global group chat. No account needed. Adults 18+ only.">
 <meta property="og:url" content="https://unseen.habari.uk/">
 <meta property="og:image" content="https://unseen.habari.uk/unseen-social-v1.jpg">
 <meta property="og:image:type" content="image/jpeg">
@@ -134,13 +134,15 @@ a:focus-visible,button:focus-visible{outline:2px solid #c4a7ff;outline-offset:3p
   .grid{grid-template-columns:1fr}
   header{padding-top:20px}
 }
+.chat-options{display:flex;gap:12px;flex-wrap:wrap}.cta.global{background:transparent;color:#e5d5ff;border:1px solid #a78bfa;box-shadow:none}@media(max-width:480px){.chat-options .cta{flex:1;justify-content:center;padding:14px 10px;white-space:nowrap}header nav{gap:10px;flex-wrap:wrap;justify-content:flex-end}}
 </style>
 </head>
 <body>
 <header>
   <a class="logo" href="/">unseen<span>.</span></a>
   <nav>
-    <a href="/chat.html">Chat</a>
+    <a href="/chat.html">Private Chat</a>
+    <a href="/global.html">Global Chat</a>
     <a href="/safety.html">Safety</a>
   </nav>
 </header>
@@ -149,8 +151,8 @@ a:focus-visible,button:focus-visible{outline:2px solid #c4a7ff;outline-offset:3p
     <div>
       <span class="eyebrow">18+ · Anonymous text chat</span>
       <h1>A little less <em>alone.</em></h1>
-      <p class="lead">Meet someone new through conversation, not appearances.</p>
-      <a class="cta" href="/chat.html">Start chatting →</a>
+      <p class="lead">Meet someone privately or join a global conversation with people from different countries.</p>
+      <div class="chat-options"><a class="cta" href="/chat.html">Private Chat →</a><a class="cta global" href="/global.html">Global Chat →</a></div>
       <p class="note">Free · No account · Text chat</p>
     </div>
     <div class="mock" aria-label="Example conversation">
@@ -179,7 +181,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #c4a7ff;outline-offset:3p
     <article class="tile">
       <span class="icon">◇</span>
       <h3>In control</h3>
-      <p>Block or disconnect anytime. A block lasts only while both people keep their current sessions.</p>
+      <p>Leave a conversation anytime and meet someone new.</p>
     </article>
   </section>
 
