@@ -86,6 +86,7 @@ export class MatchRoom {
     this.photoEnabled=env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true';
     this.waiting=[];
     this.globalUsers=new Map();
+    this.globalPin=null;
     this.peers=new Map();
     this.names=new Map();
     this.ids=new Map();
@@ -312,7 +313,8 @@ export class MatchRoom {
       let m;try{m=JSON.parse(event.data);}catch{return;}
       if(!m||typeof m!=='object')return;
       if(m.type==='leave'){server.close(1000);leave();return;}
-      if(m.type==='join'&&!user.joined){user.country=m.hideCountry===true?'XX':country;user.joined=true;send(user,{type:'ready',name:user.name});broadcast({type:'joined',country:user.country});count();return;}
+      if(m.type==='join'&&!user.joined){user.country=m.hideCountry===true?'XX':country;user.joined=true;send(user,{type:'ready',name:user.name});if(this.globalPin?.expires>Date.now())send(user,this.globalPin);broadcast({type:'joined',country:user.country});count();return;}
+      if(user.joined&&m.type==='pin'&&typeof m.text==='string'&&m.text.trim()&&m.text.length<=280){if(this.globalPin?.expires>Date.now()){send(user,{type:'pin-busy'});return;}const pin={type:'pin',text:m.text.trim(),country:user.country,expires:Date.now()+1800000};this.globalPin=pin;broadcast(pin);return;}
       if(!user.joined||m.type!=='message'||typeof m.text!=='string'||!m.text.trim()||m.text.length>1000)return;
       if(Date.now()-last<1000){send(user,{type:'slow-down'});return;}
       last=Date.now();broadcast({type:'message',name:user.name,country:user.country,text:m.text.trim()});
