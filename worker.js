@@ -64,7 +64,7 @@ export default {async fetch(request,env){
   }
 
   // WebSocket
-  if(url.pathname==='/socket'){
+  if(url.pathname==='/socket'||url.pathname==='/global-socket'){
     if(!env.SESSION_SECRET)return new Response('Chat unavailable',{status:503});
     if(request.headers.get('Origin')!==url.origin||request.headers.get('Upgrade')?.toLowerCase()!=='websocket')
       return new Response('Forbidden',{status:403});
@@ -74,7 +74,7 @@ export default {async fetch(request,env){
     const headers=new Headers(request.headers);
     headers.set('X-Unseen-Session',id);
     headers.set('X-Unseen-Country',request.cf?.country||'XX');
-    return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName('chat')).fetch(new Request(request,{headers}));
+    return env.MATCH_ROOM.get(env.MATCH_ROOM.idFromName(url.pathname==='/global-socket'?'global':'chat')).fetch(new Request(request,{headers}));
   }
 
   return new Response('Not found',{status:404});
@@ -85,6 +85,7 @@ export class MatchRoom {
     this.ctx=ctx;
     this.photoEnabled=env.PHOTO_TEST==='true'&&env.GUEST_BETA!=='true';
     this.waiting=[];
+    this.globalUsers=new Map();
     this.peers=new Map();
     this.names=new Map();
     this.ids=new Map();
@@ -129,10 +130,10 @@ export class MatchRoom {
     if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')
       return new Response('WebSocket required',{status:426});
 
+    if(path==='/global-socket')return this.globalSocket(request);
     const sessionId=request.headers.get('X-Unseen-Session');
     if(!sessionId)return new Response('Unauthorized',{status:401});
     if(this.activeIds.has(sessionId)){const previous=Array.from(this.ids.entries()).find(([,id])=>id===sessionId)?.[0];if(previous&&previous.readyState===1)return new Response('Session already connected',{status:409});if(previous){this.cleanup?.get(previous)?.();}else this.activeIds.delete(sessionId);if(this.activeIds.has(sessionId))return new Response('Session closing; retry',{status:409});}
-    if(this.activeIds.size>=100)return new Response('Room busy',{status:503});
 
     this.activeIds.add(sessionId);
     const pair=new WebSocketPair();
@@ -288,4 +289,35 @@ export class MatchRoom {
 
     return new Response(null,{status:101,webSocket:client});
   }
+  globalSocket(request){
+    const id=request.headers.get('X-Unseen-Session');
+    if(!id)return new Response('Unauthorized',{status:401});
+    if(this.globalUsers.has(id))return new Response('Room unavailable',{status:409});
+    const [client,server]=Object.values(new WebSocketPair());
+    server.accept();
+    const raw=request.headers.get('X-Unseen-Country')||'XX';
+    const country=/^[A-Z]{2}$/.test(raw)?raw:'XX';
+    const user={server,name:'Anonymous '+crypto.randomUUID().slice(0,8),country:'XX',joined:false};
+    this.globalUsers.set(id,user);
+    const send=(u,data)=>{try{if(u.server.readyState===1)u.server.send(JSON.stringify(data));}catch{}};
+    const broadcast=data=>{for(const u of this.globalUsers.values())if(u.joined)send(u,data);};
+    const count=()=>broadcast({type:'online',online:[...this.globalUsers.values()].filter(u=>u.joined).length});
+    const leave=()=>{if(this.globalUsers.get(id)!==user)return;this.globalUsers.delete(id);if(user.joined){broadcast({type:'left',country:user.country});count();}};
+    let last=0,start=Date.now(),events=0;
+    server.addEventListener('close',leave);server.addEventListener('error',leave);
+    server.addEventListener('message',event=>{
+      if(Date.now()-start>=60000){start=Date.now();events=0;}
+      if(++events>60){server.close(1008,'Rate limit');leave();return;}
+      if(typeof event.data!=='string'||event.data.length>4096)return;
+      let m;try{m=JSON.parse(event.data);}catch{return;}
+      if(!m||typeof m!=='object')return;
+      if(m.type==='leave'){server.close(1000);leave();return;}
+      if(m.type==='join'&&!user.joined){user.country=m.hideCountry===true?'XX':country;user.joined=true;send(user,{type:'ready',name:user.name});broadcast({type:'joined',country:user.country});count();return;}
+      if(!user.joined||m.type!=='message'||typeof m.text!=='string'||!m.text.trim()||m.text.length>1000)return;
+      if(Date.now()-last<1000){send(user,{type:'slow-down'});return;}
+      last=Date.now();broadcast({type:'message',name:user.name,country:user.country,text:m.text.trim()});
+    });
+    return new Response(null,{status:101,webSocket:client});
+  }
+
 }
