@@ -37,6 +37,9 @@ export default {async fetch(request,env){
     if(request.headers.get('X-Age-Confirmed')!=='true')
       return new Response('Age confirmation required',{status:403});
 
+    const existing=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_session=([^;]+)/)?.[1];
+    if(await verifySession(existing,env.SESSION_SECRET))return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+
     // Optional Turnstile if configured
     if(env.TURNSTILE_SECRET){
       const verified=await verifyTurnstile({
@@ -53,10 +56,9 @@ export default {async fetch(request,env){
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.SESSION_SECRET+':'+ip));
     const bucket=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
     const limited=await limiter.fetch(new Request('https://internal/limit',{method:'POST',body:bucket}));
-    if(!limited.ok)return new Response('Try again later',{status:429});
+    if(!limited.ok)return new Response('Try again later',{status:429,headers:{'Retry-After':'600','Cache-Control':'no-store'}});
 
-    const existing=request.headers.get('Cookie')?.match(/(?:^|;\s*)unseen_session=([^;]+)/)?.[1];
-    const token=await verifySession(existing,env.SESSION_SECRET)?existing:await issueSession(env.SESSION_SECRET);
+    const token=await issueSession(env.SESSION_SECRET);
     return new Response(null,{status:204,headers:{
       'Set-Cookie':'unseen_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600',
       'Cache-Control':'no-store'
@@ -115,7 +117,7 @@ export class MatchRoom {
         const k='limit:'+bucket;
         let v=await tx.get(k);
         if(!v||now-v.start>=600000)v={start:now,count:0};
-        if(v.count>=8)return false;
+        if(v.count>=30)return false;
         v.count++;
         await tx.put(k,v);
         return true;
