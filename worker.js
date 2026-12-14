@@ -171,8 +171,9 @@ export class MatchRoom {
         this.peers.delete(peer);
         this.photoConsent.delete(peer);this.photoRequests.delete(peer);
         this.photoCounts.delete(peer);this.textCounts.delete(peer);
-        send(peer,{type:'disconnected'});
-        try{peer.close(1000,'Conversation ended');}catch{}
+        if(!this.blocked.has(this.ids.get(peer)))this.blocked.set(this.ids.get(peer),new Set());
+        this.blocked.get(this.ids.get(peer)).add(id);
+        send(peer,{type:'partner-left'});
       }
     };
 
@@ -204,7 +205,7 @@ export class MatchRoom {
       if(msg.type==='join'||msg.type==='next'){
         if(msg.type==='next'){
           const old=this.peers.get(server);this.waiting=this.waiting.filter(s=>s!==server);
-          if(old){const other=this.ids.get(old);if(other){if(!this.blocked.has(id))this.blocked.set(id,new Set());this.blocked.get(id).add(other);}this.peers.delete(server);this.peers.delete(old);for(const s of [server,old]){this.photoConsent.delete(s);this.photoRequests.delete(s);this.photoCounts.delete(s);this.textCounts.delete(s);}send(old,{type:'disconnected'});try{old.close(1000,'Conversation ended');}catch{}}
+          if(old){const other=this.ids.get(old);if(other){if(!this.blocked.has(id))this.blocked.set(id,new Set());this.blocked.get(id).add(other);}this.peers.delete(server);this.peers.delete(old);for(const s of [server,old]){this.photoConsent.delete(s);this.photoRequests.delete(s);this.photoCounts.delete(s);this.textCounts.delete(s);}send(old,{type:'partner-left'});}
         }
         if(this.peers.has(server)||this.waiting.includes(server)||server.readyState!==1)return;
         const preference=(msg.country==='any'||(typeof msg.country==='string'&&/^[A-Z]{2}$/.test(msg.country)))?msg.country:'any';
