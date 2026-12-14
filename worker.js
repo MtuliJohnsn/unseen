@@ -189,7 +189,7 @@ export class MatchRoom {
 
       const now=Date.now();
       if(msg.type!=='typing'){
-        if(!['block','report','leave','photo-consent'].includes(msg.type)&&now-last<500){
+        if(!['block','report','leave','photo-consent','next'].includes(msg.type)&&now-last<500){
           send(server,{type:msg.type==='photo'?'photo-error':msg.type==='message'?'message-error':'slow-down',text:msg.type==='message'?msg.text:undefined});
           return;
         }
@@ -199,7 +199,11 @@ export class MatchRoom {
         this.typingAt.set(server,now);
       }
 
-      if(msg.type==='join'){
+      if(msg.type==='join'||msg.type==='next'){
+        if(msg.type==='next'){
+          const old=this.peers.get(server);this.waiting=this.waiting.filter(s=>s!==server);
+          if(old){const other=this.ids.get(old);if(other){if(!this.blocked.has(id))this.blocked.set(id,new Set());this.blocked.get(id).add(other);}this.peers.delete(server);this.peers.delete(old);for(const s of [server,old]){this.photoConsent.delete(s);this.photoRequests.delete(s);this.photoCounts.delete(s);this.textCounts.delete(s);}send(old,{type:'disconnected'});try{old.close(1000,'Conversation ended');}catch{}}
+        }
         if(this.peers.has(server)||this.waiting.includes(server)||server.readyState!==1)return;
         const preference=(msg.country==='any'||(typeof msg.country==='string'&&/^[A-Z]{2}$/.test(msg.country)))?msg.country:'any';
         this.preferences.set(server,preference);
