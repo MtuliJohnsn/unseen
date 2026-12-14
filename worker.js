@@ -232,8 +232,8 @@ export class MatchRoom {
         if(peer){
           this.peers.set(server,peer);
           this.peers.set(peer,server);
-          send(peer,{type:'matched',name:this.names.get(server)});
-          send(server,{type:'matched',name:this.names.get(peer)});
+          send(peer,{type:'matched',name:this.names.get(server),country:this.countries.get(server)||'XX'});
+          send(server,{type:'matched',name:this.names.get(peer),country:this.countries.get(peer)||'XX'});
         }else if(!closed&&!this.waiting.includes(server)&&!this.peers.has(server)){
           this.waiting.push(server);
           send(server,{type:'waiting'});
