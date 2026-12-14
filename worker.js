@@ -134,7 +134,6 @@ export class MatchRoom {
     const sessionId=request.headers.get('X-Unseen-Session');
     if(!sessionId)return new Response('Unauthorized',{status:401});
     if(this.activeIds.has(sessionId)){const previous=Array.from(this.ids.entries()).find(([,id])=>id===sessionId)?.[0];if(previous&&previous.readyState===1)return new Response('Session already connected',{status:409});if(previous){this.cleanup?.get(previous)?.();}else this.activeIds.delete(sessionId);if(this.activeIds.has(sessionId))return new Response('Session closing; retry',{status:409});}
-    if(this.activeIds.size>=100)return new Response('Room busy',{status:503});
 
     this.activeIds.add(sessionId);
     const pair=new WebSocketPair();
@@ -293,7 +292,7 @@ export class MatchRoom {
   globalSocket(request){
     const id=request.headers.get('X-Unseen-Session');
     if(!id)return new Response('Unauthorized',{status:401});
-    if(this.globalUsers.has(id)||this.globalUsers.size>=100)return new Response('Room unavailable',{status:409});
+    if(this.globalUsers.has(id))return new Response('Room unavailable',{status:409});
     const [client,server]=Object.values(new WebSocketPair());
     server.accept();
     const raw=request.headers.get('X-Unseen-Country')||'XX';
